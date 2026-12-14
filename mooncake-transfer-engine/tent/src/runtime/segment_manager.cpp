@@ -21,6 +21,7 @@
 #include "tent/common/status.h"
 #include "tent/runtime/control_plane.h"
 #include "tent/runtime/segment_registry.h"
+#include "tent/kvaf.h"
 #include "tent/common/utils/os.h"
 
 namespace mooncake {
@@ -59,8 +60,29 @@ Status SegmentManager::openRemote(SegmentID &handle,
     return Status::OK();
 }
 
-Status SegmentManager::closeRemote(SegmentID handle) {
+Status SegmentManager::bindKvafRegion(
+    SegmentID &handle, std::shared_ptr<const KvafRegion> region) {
     RWSpinlock::WriteGuard guard(lock_);
+    handle = next_id_.fetch_add(1, std::memory_order_relaxed);
+    kvaf_regions_.emplace(handle, std::move(region));
+    return Status::OK();
+}
+
+std::shared_ptr<const KvafRegion> SegmentManager::kvafRegion(SegmentID handle) {
+    RWSpinlock::ReadGuard guard(lock_);
+    auto it = kvaf_regions_.find(handle);
+    return it == kvaf_regions_.end() ? nullptr : it->second;
+}
+
+Status SegmentManager::closeRemote(SegmentID handle) {
+    std::shared_ptr<const KvafRegion> retired;
+    RWSpinlock::WriteGuard guard(lock_);
+    if (auto it = kvaf_regions_.find(handle); it != kvaf_regions_.end()) {
+        retired = std::move(it->second);
+        kvaf_regions_.erase(it);
+        version_.fetch_add(1, std::memory_order_relaxed);
+        return Status::OK();
+    }
     if (!id_to_name_map_.count(handle))
         return Status::InvalidArgument("Invalid segment handle" LOC_MARK);
     auto segment_name = id_to_name_map_[handle];
@@ -131,6 +153,10 @@ Status SegmentManager::getRemoteCached(SegmentDescRef &desc, SegmentID handle) {
 
         std::string peer_rpc_addr = desc_ref->rpc_server_addr;
         std::string local_rpc_addr = getLocal()->rpc_server_addr;
+        if (peer_rpc_addr.empty() && desc_ref->name.starts_with("kvaf://")) {
+            desc = desc_ref;
+            return Status::OK();  // No TENT peer RPC for a bound region.
+        }
         if (!peer_rpc_addr.empty() && !local_rpc_addr.empty()) {
             // Send a subscription request to enable proactive cache
             // invalidation. This is a best-effort mechanism to reduce stale
@@ -150,6 +176,22 @@ Status SegmentManager::getRemoteCached(SegmentDescRef &desc, SegmentID handle) {
 }
 
 Status SegmentManager::getRemote(SegmentDescRef &desc, SegmentID handle) {
+    if (auto region = kvafRegion(handle)) {
+        auto peer = std::make_shared<SegmentDesc>();
+        peer->name = "kvaf://" + std::to_string(handle);
+        peer->type = SegmentType::Memory;
+        peer->machine_id = peer->name;
+        BufferDesc hbm{};
+        hbm.addr = region->hbm;
+        hbm.length = region->hbm_bytes;
+        hbm.location = "npu:0";
+        hbm.permission = kGlobalReadOnly;
+        hbm.transports = {KVAF};
+        std::get<MemorySegmentDesc>(peer->detail)
+            .buffers.push_back(std::move(hbm));
+        desc = std::move(peer);
+        return Status::OK();
+    }
     // Only the id_to_name lookup needs the lock.
     std::string segment_name;
     {

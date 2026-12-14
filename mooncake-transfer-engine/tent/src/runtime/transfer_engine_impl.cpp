@@ -1890,6 +1890,19 @@ SelectionResult TransferEngineImpl::planTransport(const Request& request,
             desc, request.target_id);
         if (!status.ok()) return SelectionResult{};
     }
+    // A KVAF peer has no alternative transport or retryable wire operation.
+    // Never pass its HBM address to a general RPC or host-staging fallback.
+    if (request.transport_hint == KVAF || desc->name.starts_with("kvaf://")) {
+        SelectionResult result;
+        if (request.transport_hint == KVAF && transport_index == 0 &&
+            request.opcode == Request::READ && transport_list_[KVAF] &&
+            !request.producer_event && !request.policy_name &&
+            !transport_selector_->isForceTcp() &&
+            !transport_selector_->isForceFabric() &&
+            metadata_->segmentManager().kvafRegion(request.target_id))
+            result.transport = KVAF;
+        return result;
+    }
     auto local_mtype = Platform::getLoader().getMemoryType(request.source);
 
     TransportType hint = request.transport_hint;
@@ -2739,7 +2752,10 @@ Status TransferEngineImpl::prepareSubmit(
         runtime_config->max_failover_attempts;
     prepared.runtime_policy.enable_auto_failover_on_poll =
         runtime_config->enable_auto_failover_on_poll;
-    if (require_post_submit_cancellation) {
+    if (require_post_submit_cancellation ||
+        std::any_of(
+            request_list.begin(), request_list.end(),
+            [](const Request& r) { return r.transport_hint == KVAF; })) {
         prepared.runtime_policy.max_failover_attempts = 0;
         prepared.runtime_policy.enable_auto_failover_on_poll = false;
     }

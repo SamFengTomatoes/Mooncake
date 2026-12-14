@@ -17,6 +17,8 @@
 #include "tent/runtime/transfer_engine_impl.h"
 #include "tent/runtime/topology.h"
 #include "batch_submit.h"
+#include "tent/kvaf.h"
+#include "tent/runtime/control_plane.h"
 #ifdef USE_CUDA
 #include <cuda_runtime_api.h>
 #endif
@@ -168,6 +170,16 @@ std::shared_ptr<Topology> TransferEngine::getLocalTopology() const {
 std::string TransferEngine::getLocalTopologyString() const {
     auto topo = impl_->getLocalTopology();
     return topo ? topo->toString() : "{}";
+}
+
+Status TransferEngine::bindKvafRegion(
+    SegmentID& handle, std::shared_ptr<const KvafRegion> region) {
+    if (!available() || !impl_->transport_list_[KVAF] || !region ||
+        !region->valid())
+        return Status::InvalidArgument(
+            "KVAF unavailable or invalid KVAF region");
+    return impl_->metadata_->segmentManager().bindKvafRegion(handle,
+                                                             std::move(region));
 }
 
 Status TransferEngine::exportLocalSegment(std::string& shared_handle) {

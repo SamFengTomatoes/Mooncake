@@ -40,6 +40,7 @@
 namespace mooncake {
 namespace tent {
 class SegmentRegistry;
+struct KvafRegion;
 
 class SegmentManager {
    public:
@@ -54,6 +55,10 @@ class SegmentManager {
     Status openRemote(SegmentID &handle, const std::string &segment_name);
 
     Status closeRemote(SegmentID handle);
+
+    Status bindKvafRegion(SegmentID &handle,
+                          std::shared_ptr<const KvafRegion> region);
+    std::shared_ptr<const KvafRegion> kvafRegion(SegmentID handle);
 
     // Use `withCachedSegment()` when you want automatic
     // cache invalidation and retry on stale segment cache.
@@ -215,6 +220,10 @@ class SegmentManager {
 
    private:
     RWSpinlock lock_;
+    // Local, per-engine capabilities. Never published to a metadata server.
+    // Protected by lock_, together with the normal segment handle namespace.
+    std::unordered_map<SegmentID, std::shared_ptr<const KvafRegion>>
+        kvaf_regions_;
     std::unordered_map<SegmentID, std::string> id_to_name_map_;
     std::unordered_map<std::string, SegmentID> name_to_id_map_;
     std::atomic<SegmentID> next_id_;

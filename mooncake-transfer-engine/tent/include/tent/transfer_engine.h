@@ -128,6 +128,7 @@ typedef struct tent_notifi_info tent_notifi_info;
 #define TRANSPORT_FABRIC (16)
 #define TRANSPORT_MLU (17)
 #define TRANSPORT_MEMFABRIC (18)
+#define TRANSPORT_KVAF (19)
 
 struct tent_memory_options {
     char location[64];
@@ -267,6 +268,7 @@ namespace tent {
 class TransferEngineImpl;
 class Config;
 class Topology;
+struct KvafRegion;
 class TransferEngine {
    public:
     TransferEngine();
@@ -297,6 +299,11 @@ class TransferEngine {
     std::string getLocalTopologyString() const;
 
    public:
+    // Bind an already connected KVAF endpoint. The returned handle only
+    // accepts explicit KVAF READs. Close it before retiring either region.
+    Status bindKvafRegion(SegmentID& handle,
+                          std::shared_ptr<const KvafRegion> region);
+
     Status exportLocalSegment(std::string& shared_handle);
 
     Status importRemoteSegment(SegmentID& handle,

@@ -70,6 +70,8 @@
 #include "tent/transport/fabric/fabric_transport.h"
 #endif
 
+#include "tent/transport/kvaf/kvaf_transport.h"
+
 #ifdef USE_MEMFABRIC
 #include "tent/transport/memfabric/memfabric_transport.h"
 #endif
@@ -82,6 +84,9 @@ Status TransferEngineImpl::loadTransports() {
     if (mnnvl_config_.require_fabric)
         return Status::InvalidArgument("Strict MNNVL requires a CUDA build");
 #endif
+    if (conf_->get("transports/kvaf/enable", false))
+        transport_list_[KVAF] = std::make_shared<KvafTransport>();
+
     if (conf_->get("transports/tcp/enable", true))
         transport_list_[TCP] = std::make_shared<TcpTransport>();
 

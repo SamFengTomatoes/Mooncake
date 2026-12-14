@@ -17,6 +17,25 @@ For conceptual background, see [TENT Overview](../../design/tent/overview.md).
 - Core APIs form the minimal path to move data: create the engine, register memory, open segments, submit transfers, and query status.
 - Advanced APIs are optional; they help with segment export/import, notifications, and engine introspection.
 
+## Optional KVAF D2RH transport
+
+The experimental KVAF adapter reads registered NPU HBM into caller-owned
+host DDR. It is disabled by default. The caller supplies an URMA context, a
+DDR range and an ownership lease to `CreateMooncakeUrmaBackend` in
+`mooncake-integration/kvaf/endpoint.h`. Open the endpoint with the producer's
+exported descriptors, return the connection descriptor to the producer and
+wait for its ready acknowledgement before calling `Read`. Keep both memory
+ranges valid until completion. An unresolved read prohibits reuse and retry.
+
+The adapter enables `transports/kvaf/enable` on its dedicated engine and
+submits synchronous TENT `READ` requests with the explicit `KVAF` hint.
+`bindKvafRegion` creates a local, temporary segment handle for the registered
+ranges. These handles do not support ordinary peer discovery, automatic
+failover or `WRITE`. Only the control descriptors need a trusted separate
+channel. The standalone example in `mooncake-integration/kvaf` does not require
+a KV cache, a Store master or the KVAF CPU service. Its optional K service
+consumer uses the same endpoint factory.
+
 ## Key Differences from Transfer Engine
 
 TENT redesigns the API surface based on different design goals. The following table summarizes the key differences and the rationale behind them.
